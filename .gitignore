@@ -1,0 +1,49 @@
+# Configuracion privada
+wifi_privado.h
+.env
+.env.*
+*.pem
+*.key
+
+# Compilaciones
+build/
+managed_components/
+__pycache__/
+*.pyc
+*.o
+*.elf
+*.map
+*.su
+sdkconfig.old
+
+# Binarios pendientes de autorizacion
+*.bin
+*.hex
+
+# Salvas fisicas privadas
+SALVA*/
+PRUEBAS/
+FLASH_*
+USD_*
+*.dump
+
+# Archivos temporales
+.vscode/
+.idea/
+*.log
+*.tmp
+*~
+
+# Fotografías duplicadas locales
+/docs/imagenes/hotspot_a.jpeg
+/docs/imagenes/hotspot_b.jpeg
+/docs/imagenes/pcb_1.jpeg
+/docs/imagenes/pcb_2.jpeg
+/docs/imagenes/pcb_3.jpeg
+/docs/imagenes/pcb_montaje_1.jpeg
+/docs/imagenes/pcb_montaje_2.jpeg
+/docs/imagenes/RFSPECTRO_UHF.jpg
+/docs/imagenes/RFSPECTRO_VHF.jpg
+
+# Boceto original conservado localmente
+/docs/imagenes/esquema_pcb.jpeg

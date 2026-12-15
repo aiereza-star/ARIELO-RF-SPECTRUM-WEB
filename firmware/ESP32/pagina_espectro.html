@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport"
+      content="width=device-width,initial-scale=1">
+<title>ARIELO RF SPECTRUM WEB V2.0</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+    margin:0;
+    background:#e9eef3;
+    color:#101827;
+    font:16px Arial,sans-serif;
+}
+main{
+    max-width:1500px;
+    margin:auto;
+    padding:14px;
+}
+header{
+    background:#fff;
+    border:2px solid #263648;
+    border-radius:10px;
+    padding:16px;
+}
+h1{
+    font-size:clamp(20px,3vw,30px);
+    margin:0 0 8px;
+}
+.panel{
+    background:white;
+    border:2px solid #263648;
+    border-radius:10px;
+    padding:12px;
+    margin-top:12px;
+}
+.estado{
+    font-weight:bold;
+    padding:8px;
+    border:1px solid #263648;
+    border-radius:6px;
+    margin-top:10px;
+}
+.datos{
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(125px,1fr));
+    gap:10px;
+}
+.tarjeta{
+    padding:10px;
+    background:#f0f3f6;
+    border:1px solid #64748b;
+    border-radius:6px;
+}
+.tarjeta small{
+    display:block;
+    margin-bottom:8px;
+}
+.valor{
+    font-size:clamp(17px,2.4vw,25px);
+    font-weight:bold;
+    white-space:nowrap;
+}
+canvas{
+    display:block;
+    width:100%;
+    height:clamp(280px,48vh,540px);
+    background:white;
+    touch-action:pan-y;
+}
+.controles{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    margin:10px 0;
+}
+button{
+    background:#fff;
+    color:#111827;
+    border:2px solid #263648;
+    padding:10px 14px;
+    font-size:15px;
+    font-weight:bold;
+    border-radius:6px;
+    cursor:pointer;
+}
+button[aria-pressed="true"]{
+    background:#173453;
+    color:white;
+}
+.leyenda{
+    font-size:14px;
+    line-height:1.9;
+}
+.instantanea{color:#164d91;font-weight:bold}
+.hold{color:#333;font-weight:bold}
+footer{
+    padding:15px 4px;
+    font-size:13px;
+}
+</style>
+</head>
+
+<body>
+<main>
+
+<header>
+<h1>ARIELO RF SPECTRUM WEB V2.0</h1>
+<strong>EA7JTP | 01H12C1</strong>
+<div id="conexion" class="estado" role="status">
+CONECTANDO...
+</div>
+</header>
+
+<section class="panel">
+<div class="datos">
+
+<div class="tarjeta">
+<small>INICIO</small>
+<div class="valor">433 MHz</div>
+</div>
+
+<div class="tarjeta">
+<small>CENTRO</small>
+<div class="valor">435.500 MHz</div>
+</div>
+
+<div class="tarjeta">
+<small>FINAL</small>
+<div class="valor">438 MHz</div>
+</div>
+
+<div class="tarjeta">
+<small>SPAN</small>
+<div class="valor">5 MHz</div>
+</div>
+
+<div class="tarjeta">
+<small>PASO</small>
+<div class="valor">50 kHz</div>
+</div>
+
+</div>
+</section>
+
+<section class="panel">
+
+<strong>ESPECTRO RF EN TIEMPO REAL</strong>
+
+<div class="controles">
+<button id="hold" aria-pressed="false">
+MAX HOLD: OFF
+</button>
+
+<button id="borrar">BORRAR HOLD</button>
+
+<button id="auto" aria-pressed="true">
+MARCADOR AUTO
+</button>
+</div>
+
+<canvas id="grafica"
+ aria-label="Espectro de radiofrecuencia de 433 a 438 MHz">
+</canvas>
+
+<div class="leyenda">
+<span class="instantanea">&#9473;&#9473; RF ACTUAL</span>
+&nbsp; | &nbsp;
+<span class="hold">- - - MAX HOLD NORMAL</span>
+<br>
+&#9650; SATURACION &nbsp; | &nbsp;
+&#9633; ADC LIMITE &nbsp; | &nbsp;
+Hueco: lectura invalida
+</div>
+
+</section>
+
+<section class="panel">
+<div class="datos">
+
+<div class="tarjeta">
+<small>PICO MAXIMO</small>
+<div class="valor" id="pico">---</div>
+<div id="picoHz">---</div>
+<div id="picoEstado">---</div>
+</div>
+
+<div class="tarjeta">
+<small>MARCADOR</small>
+<div class="valor" id="marcaDbm">---</div>
+<div id="marcaHz">---</div>
+<div id="marcaEstado">---</div>
+</div>
+
+<div class="tarjeta">
+<small>COMUNICACION</small>
+Secuencia: <b id="seq">---</b><br>
+CRC16: <b id="crc">---</b><br>
+Puntos: <b id="puntos">---</b><br>
+Edad: <b id="edad">---</b>
+</div>
+
+<div class="tarjeta">
+<small>MUESTRAS RF</small>
+Normales: <b id="normales">---</b><br>
+Invalidas: <b id="invalidas">---</b><br>
+SAT: <b id="sat">---</b><br>
+LIM: <b id="lim">---</b>
+</div>
+
+</div>
+</section>
+
+<footer>
+ARIELO RF SPECTRUM WEB V2.0 - EA7JTP<br>
+AT32 + ADF7021 + ESP32<br>
+RSSI nominal. Instrumento no calibrado.
+</footer>
+
+</main>
+
+<script>
+"use strict";
+
+const el=id=>document.getElementById(id);
+const canvas=el("grafica");
+const ctx=canvas.getContext("2d");
+
+const N=101;
+const INICIO=433000000;
+const PASO=50000;
+const MIN=-100;
+const MAX=-45;
+
+const estados=[
+    "SIN DATOS",
+    "NORMAL",
+    "SATURACION",
+    "ADC LIMITE"
+];
+
+let datos=null;
+let maxHold=Array(N).fill(null);
+let holdActivo=false;
+let automatico=true;
+let marcador=50;
+
+let ultimaSeq=null;
+let ultimoCrc=null;
+let fresco=false;
+
+let W=0,H=0;
+let L=0,R=0,T=0,B=0;
+
+function x(i){
+    return L+(R-L)*i/(N-1);
+}
+
+function y(dbm){
+    const v=Math.max(MIN,Math.min(MAX,dbm));
+    return B-(B-T)*(v-MIN)/(MAX-MIN);
+}
+
+function frecuencia(i){
+    return ((INICIO+i*PASO)/1e6).toFixed(3)+" MHz";
+}
+
+function traza(valores,color,discontinua){
+
+    ctx.strokeStyle=color;
+    ctx.lineWidth=discontinua?1.6:2;
+    ctx.setLineDash(discontinua?[7,5]:[]);
+
+    ctx.beginPath();
+
+    let anterior=false;
+
+    for(let i=0;i<N;i++){
+
+        if(valores[i]===null){
+            anterior=false;
+            continue;
+        }
+
+        const px=x(i);
+        const py=y(valores[i]/2);
+
+        if(anterior)ctx.lineTo(px,py);
+        else ctx.moveTo(px,py);
+
+        anterior=true;
+    }
+
+    ctx.stroke();
+    ctx.setLineDash([]);
+}
+
+function simbolo(px,py,estado){
+
+    ctx.strokeStyle="#111827";
+    ctx.fillStyle="#111827";
+    ctx.lineWidth=1.5;
+
+    if(estado===2){
+
+        ctx.beginPath();
+        ctx.moveTo(px,py-6);
+        ctx.lineTo(px-5,py+4);
+        ctx.lineTo(px+5,py+4);
+        ctx.closePath();
+        ctx.fill();
+
+    }else if(estado===3){
+
+        ctx.strokeRect(px-3,py-3,6,6);
+    }
+}
+
+function dibujar(){
+
+    W=canvas.clientWidth;
+    H=canvas.clientHeight;
+
+    if(W<100||H<100)return;
+
+    const dpr=window.devicePixelRatio||1;
+
+    const aw=Math.round(W*dpr);
+    const ah=Math.round(H*dpr);
+
+    if(canvas.width!==aw||canvas.height!==ah){
+        canvas.width=aw;
+        canvas.height=ah;
+    }
+
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    ctx.clearRect(0,0,W,H);
+
+    L=52;
+    R=W-15;
+    T=22;
+    B=H-35;
+
+    ctx.font="12px Arial";
+    ctx.lineWidth=1;
+    ctx.textAlign="right";
+    ctx.textBaseline="middle";
+
+    for(let v=MIN;v<=MAX;v+=5){
+
+        const py=y(v);
+
+        ctx.strokeStyle="#d1d5db";
+        ctx.beginPath();
+        ctx.moveTo(L,py);
+        ctx.lineTo(R,py);
+        ctx.stroke();
+
+        ctx.fillStyle="#111827";
+        ctx.fillText(v,L-7,py);
+    }
+
+    const divisiones=W<520?5:10;
+
+    ctx.textAlign="center";
+
+    for(let i=0;i<=divisiones;i++){
+
+        const indice=i*(N-1)/divisiones;
+        const px=x(indice);
+
+        ctx.strokeStyle="#d1d5db";
+        ctx.beginPath();
+        ctx.moveTo(px,T);
+        ctx.lineTo(px,B);
+        ctx.stroke();
+
+        ctx.fillStyle="#111827";
+
+        if(i===0)ctx.textAlign="left";
+        else if(i===divisiones)ctx.textAlign="right";
+        else ctx.textAlign="center";
+
+        ctx.fillText(
+            ((INICIO+indice*PASO)/1e6).toFixed(1),
+            px,B+18
+        );
+    }
+
+    ctx.fillStyle="#111827";
+    ctx.textAlign="left";
+    ctx.fillText("dBm",5,8);
+
+    ctx.textAlign="right";
+    ctx.fillText("MHz",R,8);
+
+    ctx.strokeStyle="#263648";
+    ctx.strokeRect(L,T,R-L,B-T);
+
+    if(!datos||!fresco){
+
+        ctx.font="bold 17px Arial";
+        ctx.textAlign="center";
+        ctx.fillText(
+            datos?"DATOS NO ACTUALIZADOS":"ESPERANDO ESPECTRO",
+            (L+R)/2,(T+B)/2
+        );
+        return;
+    }
+
+    ctx.save();
+
+    ctx.beginPath();
+    ctx.rect(L,T,R-L,B-T);
+    ctx.clip();
+
+    if(holdActivo){
+        traza(maxHold,"#333333",true);
+    }
+
+    traza(datos.dbm2,"#164d91",false);
+
+    for(let i=0;i<N;i++){
+
+        const v=datos.dbm2[i];
+
+        if(v===null)continue;
+
+        const px=x(i);
+        const py=y(v/2);
+
+        ctx.fillStyle="#164d91";
+        ctx.fillRect(px-1,py-1,2,2);
+
+        simbolo(px,py,datos.estado[i]);
+
+        // Indicar muestras fuera de la escala visible.
+        if(v/2<MIN||v/2>MAX){
+
+            const direccion=v/2<MIN?-1:1;
+
+            ctx.strokeStyle="#111827";
+            ctx.beginPath();
+            ctx.moveTo(px,py);
+            ctx.lineTo(px-3,py+direccion*6);
+            ctx.moveTo(px,py);
+            ctx.lineTo(px+3,py+direccion*6);
+            ctx.stroke();
+        }
+    }
+
+    if(marcador>=0){
+
+        const px=x(marcador);
+
+        ctx.strokeStyle="#111827";
+        ctx.setLineDash([3,3]);
+        ctx.beginPath();
+        ctx.moveTo(px,T);
+        ctx.lineTo(px,B);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const v=datos.dbm2[marcador];
+
+        if(v!==null){
+
+            ctx.lineWidth=2;
+            ctx.beginPath();
+            ctx.arc(px,y(v/2),5,0,Math.PI*2);
+            ctx.stroke();
+        }
+    }
+
+    ctx.restore();
+}
+
+function actualizarMarcador(){
+
+    if(!datos||!fresco||marcador<0){
+
+        el("marcaHz").textContent="---";
+        el("marcaDbm").textContent="---";
+        el("marcaEstado").textContent="---";
+        return;
+    }
+
+    const v=datos.dbm2[marcador];
+
+    el("marcaHz").textContent=frecuencia(marcador);
+
+    el("marcaDbm").textContent=v===null?
+        "SIN DATOS":(v/2).toFixed(1)+" dBm";
+
+    el("marcaEstado").textContent=
+        estados[datos.estado[marcador]];
+
+    el("auto").setAttribute(
+        "aria-pressed",String(automatico)
+    );
+
+    el("auto").textContent=automatico?
+        "MARCADOR AUTO":"ACTIVAR AUTO";
+}
+
+function seleccionar(e){
+
+    if(!datos||!fresco||R<=L)return;
+
+    const rect=canvas.getBoundingClientRect();
+
+    marcador=Math.round(
+        (e.clientX-rect.left-L)/(R-L)*(N-1)
+    );
+
+    marcador=Math.max(0,Math.min(N-1,marcador));
+
+    automatico=false;
+
+    actualizarMarcador();
+    dibujar();
+}
+
+canvas.addEventListener("pointerdown",seleccionar);
+
+canvas.addEventListener("pointermove",e=>{
+    if(e.buttons===1&&e.pointerType==="mouse"){
+        seleccionar(e);
+    }
+});
+
+function marcadorAuto(){
+
+    if(!datos)return;
+
+    marcador=datos.pico_hz===null?
+        -1:Math.round((datos.pico_hz-INICIO)/PASO);
+}
+
+el("auto").onclick=()=>{
+
+    automatico=true;
+    marcadorAuto();
+    actualizarMarcador();
+    dibujar();
+};
+
+function acumularHold(){
+
+    if(!datos||!fresco)return;
+
+    for(let i=0;i<N;i++){
+
+        // No almacenar valores SAT o LIM como
+        // mediciones exactas de MAX HOLD.
+
+        if(datos.estado[i]!==1)continue;
+
+        const v=datos.dbm2[i];
+
+        if(maxHold[i]===null||v>maxHold[i]){
+            maxHold[i]=v;
+        }
+    }
+}
+
+el("hold").onclick=()=>{
+
+    holdActivo=!holdActivo;
+
+    maxHold.fill(null);
+
+    if(holdActivo)acumularHold();
+
+    el("hold").textContent=
+        "MAX HOLD: "+(holdActivo?"ON":"OFF");
+
+    el("hold").setAttribute(
+        "aria-pressed",String(holdActivo)
+    );
+
+    dibujar();
+};
+
+el("borrar").onclick=()=>{
+    maxHold.fill(null);
+    dibujar();
+};
+
+function limpiarDatos(){
+
+    for(const id of [
+        "pico","picoHz","picoEstado",
+        "seq","crc","puntos","edad",
+        "normales","invalidas","sat","lim"
+    ]){
+        el(id).textContent="---";
+    }
+
+    actualizarMarcador();
+}
+
+async function actualizar(){
+
+    const controlador=new AbortController();
+
+    const temporizador=setTimeout(
+        ()=>controlador.abort(),3000
+    );
+
+    try{
+
+        const r=await fetch("/api/espectro",{
+            cache:"no-store",
+            signal:controlador.signal
+        });
+
+        if(!r.ok)throw Error("HTTP");
+
+        const d=await r.json();
+
+        if(
+            d.valido!==true||
+            d.firmware!=="01H12C1"||
+            d.puntos!==N||
+            d.inicio_hz!==INICIO||
+            d.paso_hz!==PASO||
+            !Array.isArray(d.dbm2)||
+            !Array.isArray(d.estado)||
+            d.dbm2.length!==N||
+            d.estado.length!==N||
+            !Number.isInteger(d.seq)||
+            d.seq<0||d.seq>65535||
+            !Number.isFinite(d.edad_ms)
+        ){
+            throw Error("FORMATO");
+        }
+
+        for(let i=0;i<N;i++){
+
+            const e=d.estado[i];
+            const v=d.dbm2[i];
+
+            if(
+                !Number.isInteger(e)||
+                e<0||e>3||
+                (e===0&&v!==null)||
+                (e!==0&&!Number.isInteger(v))
+            ){
+                throw Error("MUESTRA");
+            }
+        }
+
+        datos=d;
+
+        fresco=d.actualizado===true&&
+               d.edad_ms>=0&&d.edad_ms<=4000;
+
+        if(!fresco){
+
+            el("conexion").textContent="DATOS ANTIGUOS";
+            limpiarDatos();
+            return;
+        }
+
+        const nuevo=d.seq!==ultimaSeq||
+                    d.crc!==ultimoCrc;
+
+        if(nuevo){
+
+            if(ultimaSeq!==null){
+
+                const avance=(d.seq-ultimaSeq+65536)%65536;
+
+                // Posible reinicio o discontinuidad grande.
+                if(avance===0||avance>100){
+                    maxHold.fill(null);
+                }
+            }
+
+            ultimaSeq=d.seq;
+            ultimoCrc=d.crc;
+
+            if(holdActivo)acumularHold();
+        }
+
+        if(automatico)marcadorAuto();
+
+        el("conexion").textContent="EN LINEA";
+
+        el("seq").textContent=d.seq;
+        el("crc").textContent=d.crc;
+        el("puntos").textContent=N;
+        el("edad").textContent=d.edad_ms+" ms";
+
+        el("pico").textContent=d.pico_dbm2===null?
+            "SIN DATOS":(d.pico_dbm2/2).toFixed(1)+" dBm";
+
+        el("picoHz").textContent=d.pico_hz===null?
+            "---":(d.pico_hz/1e6).toFixed(3)+" MHz";
+
+        el("picoEstado").textContent=
+            estados[d.pico_estado]||"SIN DATOS";
+
+        const cuenta=[0,0,0,0];
+
+        for(const e of d.estado)cuenta[e]++;
+
+        el("invalidas").textContent=cuenta[0];
+        el("normales").textContent=cuenta[1];
+        el("sat").textContent=cuenta[2];
+        el("lim").textContent=cuenta[3];
+
+        actualizarMarcador();
+
+    }catch(e){
+
+        fresco=false;
+
+        el("conexion").textContent="SIN COMUNICACION";
+        limpiarDatos();
+
+    }finally{
+
+        clearTimeout(temporizador);
+        dibujar();
+
+        setTimeout(actualizar,600);
+    }
+}
+
+window.addEventListener("resize",dibujar);
+
+if(window.ResizeObserver){
+    new ResizeObserver(dibujar).observe(canvas);
+}
+
+dibujar();
+actualizar();
+</script>
+
+</body>
+</html>
